@@ -1,0 +1,185 @@
+require 'gosu'
+require '../logic/logic'
+include GameState
+
+def image_dims 
+    282
+end
+
+def text_area_width
+    500
+end
+
+def font_height
+    50
+end
+
+# found by trial and error
+def font_width
+    30
+end
+
+def incorrect_guesses_string
+    "Incorrect Guesses:"
+end
+
+class Letter
+    attr_accessor :x, :y, :color, :letter_value, :letter_displayed
+
+    def initialize (x, y, color, letter_val, letter_dis)
+        @x = x
+        @y = y
+        @color = color
+        @letter_value = letter_val
+        @letter_displayed = letter_dis
+    end
+
+    def draw
+        Gosu::Font.new(font_height).draw_text(@letter_displayed, @x, @y, 0, 1, 1, @color)
+    end
+end
+
+class HangmanWindow < Gosu::Window
+    # expr_hidden will be underscores for every unguessed character and letters for correct guesses
+    attr_accessor :expr_hidden, :incorrect_guesses, :hint_image, :game_state
+
+    def initialize (width, height)
+        super(width, height)
+        self.caption = "Hangman"
+        setupNewGame
+    end
+
+    def setupNewGame
+        @incorrect_guesses = ""
+        @game_state = GameState::IN_PROGRESS
+
+        @hint_image = setup self
+
+        # at this point, @expr_hidden is a String array.
+        # it might be easier if we convert it to a Letter array
+        temp_expr_hidden = Array.new
+        temp_expr_hidden_line = Array.new
+        line_counter = 0
+        while line_counter < @expr_hidden.length
+            line = @expr_hidden[line_counter]
+            font_top = line_counter * font_height
+            font_left = image_dims + (text_area_width - line.length * font_width) / 2
+            index = 0
+            while index < line.length
+                character_to_display = ""
+                if line[index].index(/[a-zA-Z]/) == nil
+                    character_to_display = line[index]
+                else
+                    character_to_display = "_"
+                end
+                temp_expr_hidden_line << Letter.new(font_left + index * font_width, font_top, Gosu::Color::BLACK, line[index], character_to_display)
+                index += 1
+            end
+            temp_expr_hidden << temp_expr_hidden_line
+            temp_expr_hidden_line = Array.new
+            line_counter += 1
+        end
+        @expr_hidden = temp_expr_hidden
+    end
+
+    def draw 
+        case @game_state
+            when GameState::IN_PROGRESS
+                # draw a white background for the font area
+                Gosu.draw_rect(0, 0, 2 * image_dims + text_area_width, image_dims, Gosu::Color::WHITE)
+                Gosu::Image.new("../media/hangman" + @incorrect_guesses.length.to_s + ".png").draw(0,0)
+                Gosu::Image.new(@hint_image).draw(image_dims + text_area_width, 0)
+
+                # draw the letters in the expression
+                line_counter = 0
+                while line_counter < @expr_hidden.length
+                    line = @expr_hidden[line_counter]
+                    index = 0
+                    while index < line.length
+                        line[index].draw
+                        index += 1
+                    end
+                    line_counter += 1
+                end
+
+                # draw the "incorrect guesses" text
+                font_left = image_dims + (text_area_width - incorrect_guesses_string.length * font_width) / 2
+                font_top = image_dims - 2 * font_height
+                index = 0
+                while index < incorrect_guesses_string.length
+                    Letter.new(font_left + index * font_width, 
+                        font_top, 
+                        Gosu::Color::RED, 
+                        incorrect_guesses_string[index],
+                        incorrect_guesses_string[index]
+                    ).draw
+                    index += 1
+                end
+
+                # draw the incorrect guesses
+                font_left = image_dims + (text_area_width - @incorrect_guesses.length * font_width) / 2
+                font_top = image_dims - font_height
+                index = 0
+                while index < @incorrect_guesses.length
+                    Letter.new(font_left + index * font_width,
+                        font_top,
+                        Gosu::Color::RED,
+                        @incorrect_guesses[index],
+                        @incorrect_guesses[index]
+                    ).draw
+                    index += 1
+                end
+            when GameState::PAUSED
+                Gosu.draw_rect(0, 0, 2 * image_dims + text_area_width, image_dims, Gosu::Color::WHITE)
+            when GameState::WON
+                play_again_text = "Press Enter to play again..."
+                # smiley.png has dimensions 232px. 232 / 2 = 116
+                Gosu::Image.new("../media/smiley.png").draw( image_dims + text_area_width / 2 - 116, 0)
+                # 266 found by trial and error, given the length of the string
+                Gosu::Font.new(font_height).draw_text(play_again_text, 266, image_dims - font_height, 0, 1, 1, Gosu::Color::WHITE)
+            when GameState::LOST
+                play_again_text = "Press Enter to play again..."
+                # skull.png has dimensions 232px. 232 / 2 = 116
+                Gosu::Image.new("../media/skull.png").draw( image_dims + text_area_width / 2 - 116, 0)
+                # 266 found by trial and error, given the length of the string
+                Gosu::Font.new(font_height).draw_text(play_again_text, 266, image_dims - font_height, 0, 1, 1, Gosu::Color::WHITE)
+        end
+    end
+
+    def button_down id
+        case @game_state
+        when GameState::IN_PROGRESS
+            alphabet = "abcdefghijklmnopqrstuvwxyz"
+            if id >= Gosu::KB_A and id <= Gosu::KB_Z
+                id -= 4
+                letter = alphabet[id]
+                if @incorrect_guesses.index(letter) == nil
+                    handle_key(self, letter)
+                end
+            # block the user from cheating by taking a screenshot
+            # unfortunately, this also blocks them from clicking the mouse   :(
+            else
+                @game_state = GameState::PAUSED
+            end
+        when GameState::PAUSED
+            if id >= Gosu::KB_A and id <= Gosu::KB_Z
+                @game_state = GameState::IN_PROGRESS
+            end
+        when GameState::WON
+            if id == Gosu::KB_RETURN or id == Gosu::KB_ENTER
+                setupNewGame
+            end
+        when GameState::LOST
+            if id == Gosu::KB_RETURN or id == Gosu::KB_ENTER
+                setupNewGame
+            end
+        end
+    end
+end
+
+puts Gosu::LICENSES
+puts ""
+puts "Press Enter to continue: "
+gets 
+
+HangmanWindow.new(image_dims * 2 + text_area_width, image_dims).show
